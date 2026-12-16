@@ -170,8 +170,9 @@ COLORWAYS = {
                         dark=(30, 22, 0),  fog=(190, 160, 50),  tube=(255, 224, 110), house=(80, 66, 30)),
     'pharmacy':    dict(floor=(123, 112, 140), wall=(103, 94, 120), fs=0.82, ws=0.72, fb=1.02, wb=1.00,
                         dark=(15, 12, 21), fog=(152, 140, 172), tube=(216, 204, 230), house=(64, 58, 74)),
-    'nightWindow': dict(floor=(52, 74, 150),  wall=(44, 62, 130),  fs=0.84, ws=0.74, fb=0.98, wb=0.98,
-                        dark=(2, 6, 36),   fog=(110, 150, 230), tube=(170, 200, 255), house=(36, 46, 84)),
+    # greyed pass 2 (user: 'Blue as well. Make greyer')
+    'nightWindow': dict(floor=(71, 75, 91),   wall=(60, 64, 77),   fs=0.84, ws=0.74, fb=0.98, wb=0.98,
+                        dark=(7, 8, 14),   fog=(139, 147, 163), tube=(192, 198, 209), house=(45, 47, 55)),
     'stairwell':   dict(floor=(106, 85, 80),  wall=(91, 73, 69),   fs=0.84, ws=0.76, fb=1.00, wb=1.00,
                         dark=(18, 10, 9),  fog=(132, 103, 97),  tube=(220, 200, 195), house=(62, 54, 52)),
     'recordsRoom': dict(floor=(104, 76, 48),  wall=(86, 64, 42),   fs=0.80, ws=0.72, fb=0.94, wb=0.92,

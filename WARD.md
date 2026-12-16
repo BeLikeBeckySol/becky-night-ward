@@ -23,3 +23,6 @@ Room close-ups: `python3 tools/render_preview.py ...` then crop with the same ti
 
 ## Greyed pass (Dec 15, 2026)
 User feedback: "Redo the purple, red, and green. Make them greyer." Morgue (teal, incl. corridor from door XIII), Pharmacy (violet) and Stairwell (rust red, incl. corridor from door XVI) desaturated toward grey in `COLORWAYS` (floor, wall, darkness, fog, tube, housing), keeping a faint hue: rendered floor saturation dropped from 0.42 to 0.18 (Morgue), 0.37 to 0.15 (Pharmacy), 0.65 to 0.23 (Stairwell); hallway is 0.12. Stairwell beacon and emergency light stay red. Other rooms unchanged (pixel diff confined to the three rooms and their corridors). Checks pass. Pre-grey backup: `/workspace/becky-ward-backup-pre-grey/`. Not published.
+
+## Greyed pass 2 (Dec 15, 2026)
+User feedback: "Blue as well. Make greyer." Night Window (moon blue) desaturated toward grey in `COLORWAYS` (floor, wall, darkness, fog, tube, housing): rendered floor saturation 0.57 -> 0.17, now a cool blue-grey, distinct from the hallway (0.12) and the green-grey Morgue (0.18). Window panes (moon, dogs, stars) unchanged. Pixel diff confined to the Night Window (x 21-31, y 34-42); records/stairwell close-ups changed only where their crops overlap it. Checks pass. Pre-change backup: `/workspace/becky-ward-backup-pre-grey-blue/`. Not published.
