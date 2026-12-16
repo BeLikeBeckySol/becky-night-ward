@@ -1,0 +1,7 @@
+# Card rooms copy (from Oracle, Becky HQ, Dec 15 2026) — awaiting user's "build it"
+- Morgue, Death XIII (user said keep morgue): "Every drawer is labeled with a coin that was. The tag on your toe says 'transferred,' not 'deceased.' In this ward, nothing stays dead. It just changes beds."
+- Pharmacy, Temperance XIV: "The pharmacist pours from one cup into the other and never spills a drop. Moderation. Take exactly what you're prescribed."
+- Waiting Room, The Hanged Man XII: "The clock hangs upside down. Everyone here gave something up to keep waiting. Your number will be called."
+- Night Window, The Moon XVIII and The Star XVII: "Left pane: two dogs howl at a path between towers, and nothing out there is what it seems. Right pane: a woman pours water under eight stars. Hope, if you can wait for morning."
+- Records Room, The Hermit IX: "One lantern, every file. Your old trades are kept here, the ones you'd rather forget."
+- Stairwell, The Tower XVI: "Lightning hit the top floor once. The crown fell, and two people fell with it. Take the stairs. The elevator remembers."

@@ -65,6 +65,17 @@ def check(path):
     # known, intentional pocket: floor sealed behind the Infirmary bed (x 20-21) and IV stand (x 23)
     pocket = [c for c in unreach if 22 <= c[0] <= 29 and 52 <= c[1] <= 54]
     other = [c for c in unreach if c not in pocket]
+    # card rooms and door plaques (card rooms pass)
+    for o in objs:
+        if o['name'] in ('waitingRoom', 'pharmacy', 'nightWindow', 'morgue', 'stairwell', 'recordsRoom',
+                         'morgueCorridor', 'stairwellCorridor') or o['name'].startswith('plaque_'):
+            cells = [(x, y) for y in range(int(o['y']//T), int((o['y']+o['height'])//T))
+                     for x in range(int(o['x']//T), int((o['x']+o['width'])//T))]
+            reach = [c for c in cells if c in seen]
+            if not reach: errs.append(f"area {o['name']} unreachable")
+            elif not o['name'].startswith('plaque_') and len(reach) < 4: errs.append(f"area {o['name']} barely reachable")
+    plaques = sorted(o['name'] for o in objs if o['name'].startswith('plaque_'))
+    if len(plaques) != 22: errs.append(f'expected 22 plaque areas, found {len(plaques)}')
     if pocket: print(f'  note: {len(pocket)} floor tiles sealed behind the Infirmary bed/IV stand (unchanged layout)')
     if other: errs.append(f'{len(other)} walkable tiles unreachable from start: {other[:10]}')
     names = {o['name'] for o in objs}
@@ -78,6 +89,8 @@ def check(path):
     inf = [o for o in objs if o['name'] == 'infirmary'][0]
     props = {p['name']: p['value'] for p in inf.get('properties', [])}
     if props.get('openWebsite') != 'https://fierce-ravine-k343.here.now/': errs.append('infirmary link changed')
+    props = {p['name']: p['value'] for p in inf.get('properties', [])}
+    if 'openTab' in props: errs.append('infirmary still opens a new tab (openTab present)')
     script = [p['value'] for p in m['properties'] if p['name'] == 'script']
     print(f"{path}: tilesets={[t['name'] for t in ts]} tile refs checked={used} walkable={total_free} reachable={len(seen)} areas={sorted(names)} script={script}")
     for e in errs: print('  ERROR', e)

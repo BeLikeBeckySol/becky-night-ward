@@ -3,7 +3,9 @@ Layout, collisions, areas and objects are identical to the first version; only t
 art (tilesets) and the atmosphere overlay layers changed."""
 import json, os, math, random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-W, H = 31, 57
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ward_layout import build_kinds, W, H, ROOMS, CORRIDORS, OPEN_DOORS, DOOR_ROWS as LAYOUT_DOOR_ROWS, LABELS
 T = 32
 
 START_TILE, BLOCK_TILE = 2, 3
@@ -42,22 +44,26 @@ for y in range(H):
         else:
             put(walls1, x, y, baked(x, y))
 
-# ---- collisions (unchanged) ----
-block_rect(0, 0, W - 1, 2)
-for y in range(3, 13):
-    block(0, y); block(W - 1, y)
-for y in (13, 14, 15):
-    for x in range(0, W):
-        if x not in OPEN: block(x, y)
-HY0, HY1 = 16, 48
-for y in range(HY0, HY1 + 1):
-    block(10, y); block(20, y)
-door_rows = [HY0 + 3 * i for i in range(11)]
+# ---- collisions: every cell that is not floor (walls, void, outside) ----
+LAYOUT_KINDS = build_kinds()
+for y in range(H):
+    for x in range(W):
+        if LAYOUT_KINDS[(x, y)] != 'floor':
+            block(x, y)
+door_rows = list(LAYOUT_DOOR_ROWS)
 for i, y in enumerate(door_rows):
-    put(walls2, 10, y, pg(P['left_door'][i]))
-    put(walls2, 10, y + 1, pg(P['left_door'][i] + PC))
-    put(walls2, 20, y, pg(P['right_door'][i]))
-    put(walls2, 20, y + 1, pg(P['right_door'][i] + PC))
+    if LABELS[i] not in OPEN_DOORS:
+        put(walls2, 10, y, pg(P['left_door'][i]))
+        put(walls2, 10, y + 1, pg(P['left_door'][i] + PC))
+    else:
+        put(floor2, 10, y, pg(P['doorway_left'][0]))
+        put(floor2, 10, y + 1, pg(P['doorway_left'][1]))
+    if LABELS[11 + i] not in OPEN_DOORS:
+        put(walls2, 20, y, pg(P['right_door'][i]))
+        put(walls2, 20, y + 1, pg(P['right_door'][i] + PC))
+    else:
+        put(floor2, 20, y, pg(P['doorway_right'][0]))
+        put(floor2, 20, y + 1, pg(P['doorway_right'][1]))
 light_rows = [17, 23, 29, 35, 41, 47]
 def place_light(layer, x, y):
     f = P['light'][0]
@@ -65,12 +71,6 @@ def place_light(layer, x, y):
     put(layer, x, y + 1, pg(f[2])); put(layer, x + 1, y + 1, pg(f[3]))
 for y in light_rows:
     place_light(above1, 14, y)
-for y in (49, 50, 51):
-    for x in range(0, W):
-        if x not in OPEN: block(x, y)
-for y in range(52, 55):
-    block(0, y); block(W - 1, y)
-block_rect(0, 55, W - 1, 56)
 
 # ---- furnishings (same positions as before) ----
 for r in range(2):
@@ -95,11 +95,52 @@ for k in range(3):
     put(above2, 19 + k, 52, pg(P['curtain'][k]))
 place_light(above1, 5, 52)
 
+# ---- card rooms: props and lights (card rooms pass, Dec 15 2026) ----
+def stamp(layer, name, x, y, collide=True):
+    ids = P[name]
+    for r, row in enumerate(ids):
+        for c, i in enumerate(row):
+            put(layer, x + c, y + r, pg(i))
+            if collide:
+                block(x + c, y + r)
+
+# Morgue (Death XIII): drawer wall with tags, trolley with a toe tag
+stamp(furn1, 'morgue_drawers', 33, 17)
+stamp(furn1, 'morgue_drawers', 39, 17)
+stamp(furn1, 'slab_tag', 43, 21)
+stamp(furn1, 'morgue_drawers_small', 33, 24)
+place_light(above1, 38, 21)
+# Pharmacy (Temperance XIV): shelves of bottles, two cups
+stamp(furn1, 'shelf_cups', 22, 25)
+stamp(furn1, 'shelf_cups', 27, 25)
+stamp(furn1, 'cups_pair', 25, 28)
+place_light(above1, 25, 25)
+# Waiting Room (The Hanged Man XII): chairs, upside-down clock on the north wall
+for cx in (22, 24, 27, 29):
+    stamp(furn1, 'chair', cx, 19)
+put(above2, 25, 16, pg(P['clock'][0][0]))
+place_light(above1, 25, 17)
+# Night Window (The Moon XVIII and The Star XVII): two-pane window on the north wall
+stamp(above2, 'night_window', 24, 34, collide=False)
+place_light(above1, 22, 38)
+place_light(above1, 28, 38)
+# Records Room (The Hermit IX): file cabinets and a lantern
+for cx in (1, 3, 5):
+    stamp(furn1, 'file_cabinet', cx, 41)
+stamp(furn2, 'lantern', 8, 44, collide=False)
+place_light(above1, 4, 44)
+# Stairwell (The Tower XVI): stairs and a broken elevator
+stamp(furn1, 'stairs', 33, 30)
+stamp(furn1, 'elevator', 41, 30)
+place_light(above1, 38, 32)
+
 put(start, 15, 10, START_TILE)
 
 # ---- atmosphere: darkness + fog by distance from the lights, plus grain ----
 lights = [(14.5, y + 0.5, 7.0) for y in light_rows] + [(22.5, 4.5, 7.5), (5.5, 52.5, 6.5),
-          (15.0, 9.5, 6.0)]   # last: faint ambient pool around the spawn
+          (15.0, 9.5, 6.0),   # last: faint ambient pool around the spawn
+          (38.5, 21.5, 7.0), (25.5, 25.5, 5.5), (25.5, 17.5, 5.5), (22.5, 38.5, 5.5), (28.5, 38.5, 5.5),
+          (4.5, 44.5, 6.0), (38.5, 32.5, 6.5), (8.5, 44.5, 3.5)]   # card rooms + lantern
 for y in range(H):
     for x in range(W):
         k = kinds[f'{x},{y}']
@@ -149,7 +190,20 @@ area("infirmary", 1, 50, 29, 5, [
     {"name": "openWebsite", "type": "string", "value": "https://fierce-ravine-k343.here.now/"},
     {"name": "openWebsiteTrigger", "type": "string", "value": "onaction"},
     {"name": "openWebsiteTriggerMessage", "type": "string", "value": "Press SPACE to let Becky read your chart"},
-    {"name": "openTab", "type": "string", "value": "true"}])
+    {"name": "openWebsitePolicy", "type": "string", "value": "clipboard-write; web-share; fullscreen"}])
+
+
+# card rooms
+for key, d in ROOMS.items():
+    x0, y0, x1, y1 = d['x0'], d['y0'], d['x1'], d['y1']
+    area(key, x0, y0, x1 - x0 + 1, y1 - y0 + 1, [{"name": "zone", "type": "string", "value": key}])
+for key, c in CORRIDORS.items():
+    area(key + "Corridor", c['x0'], c['y0'], c['x1'] - c['x0'] + 1, c['y1'] - c['y0'] + 1,
+         [{"name": "zone", "type": "string", "value": key}])
+# door plaques: one tile in front of each hallway door (2 tiles tall)
+for i, y in enumerate(door_rows):
+    area("plaque_" + LABELS[i], 11, y, 1, 2, [{"name": "plaque", "type": "string", "value": LABELS[i]}])
+    area("plaque_" + LABELS[11 + i], 19, y, 1, 2, [{"name": "plaque", "type": "string", "value": LABELS[11 + i]}])
 
 # ---------------- layers ----------------
 lid = 1
@@ -201,7 +255,7 @@ m = {
     "nextlayerid": lid, "nextobjectid": oid, "orientation": "orthogonal",
     "properties": [
         {"name": "mapCopyright", "type": "string", "value": "ward_ps1: original art, CC0. WA_Special_Zones: WorkAdventure map-starter-kit (invisible logic tiles). See CREDITS.md."},
-        {"name": "mapDescription", "type": "string", "value": "St. Becky's Night Ward: Lobby, Hallway with 22 doors (0 to XXI), and the Infirmary."},
+        {"name": "mapDescription", "type": "string", "value": "St. Becky's Night Ward: Lobby, Hallway with 22 doors (0 to XXI), six card rooms, and the Infirmary."},
         {"name": "mapImage", "type": "string", "value": "st-beckys-night-ward.png"},
         {"name": "mapName", "type": "string", "value": "St. Becky's Night Ward"},
         {"name": "script", "type": "string", "value": "src/main.ts"}],

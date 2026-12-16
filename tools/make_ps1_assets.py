@@ -67,7 +67,7 @@ def to_img(rgb, alpha=None):
     return Image.fromarray(np.dstack([rgb, a]), 'RGBA')
 
 # ---------------- big source textures (half-res) ----------------
-MW, MH = 31 * 16, 57 * 16   # whole map at half resolution
+MW, MH = 47 * 16, 57 * 16   # whole map at half resolution
 
 def linoleum():
     rgb = np.zeros((MH, MW, 3))
@@ -172,7 +172,7 @@ def void_tile():
     return rgb
 
 # ---------------- sheet assembly ----------------
-COLS = 31
+COLS = 47
 ROWS = 57 + 22
 sheet = Image.new('RGBA', (COLS * 32, ROWS * 32), (0, 0, 0, 0))
 idx = {'cols': COLS}
@@ -188,38 +188,23 @@ def finish(rgb16, ox, oy, alpha=None):
 # rows 0..56: baked floor and walls by map position
 layout = json.load(open(os.path.join(ROOT, 'st-beckys-night-ward.tmj')))
 # (layout only used to know which map cells are floor / wall; geometry is unchanged)
-W, H = layout['width'], layout['height']
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ward_layout import build_kinds, W as LW, H as LH
+W, H = LW, LH   # card rooms pass: 47 x 57
 def walk(ls):
     for l in ls:
         if l['type'] == 'group': yield from walk(l['layers'])
         else: yield l
 L = {l['name']: l for l in walk(layout['layers'])}
 
-# classify cells from geometry (same as make_map.py)
-OPEN = (14, 15, 16)
+# classify cells from geometry (shared with make_map.py via tools/ward_layout.py)
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ward_layout import build_kinds, W as LW, H as LH
+LAYOUT_KINDS = build_kinds()
 def cell_kind(x, y):
-    # returns kind string
-    if y == 0:
-        return 'top_left' if x == 0 else ('top_right' if x == W - 1 else 'top')
-    if y in (1, 2):
-        if x in (0, W - 1): return 'side'
-        return 'face_upper' if y == 1 else 'face_lower'
-    if 3 <= y <= 12:
-        return 'side' if x in (0, W - 1) else 'floor'
-    if y in (13, 49):
-        if x in OPEN: return 'floor'
-        return 'south_top_left' if x == 0 else ('south_top_right' if x == W - 1 else 'south_top')
-    if y in (14, 15, 50, 51):
-        return 'floor' if x in OPEN else ('south_face_0' if y in (14, 50) else 'south_face_1')
-    if 16 <= y <= 48:
-        if x in (10, 20): return 'side'
-        if 11 <= x <= 19: return 'floor'
-        return 'void'
-    if 52 <= y <= 54:
-        return 'side' if x in (0, W - 1) else 'floor'
-    if y in (55, 56):
-        return 'south_face_0' if y == 55 else 'south_face_1'
-    return 'void'
+    return LAYOUT_KINDS[(x, y)]
 
 kinds = {}
 for y in range(H):
@@ -230,7 +215,7 @@ for y in range(H):
             rgb = tile_from_src(FLOOR_SRC, x, y)
         elif k == 'void':
             rgb = void_tile()
-        elif k in ('top', 'top_left', 'top_right', 'south_top', 'south_top_left', 'south_top_right'):
+        elif k in ('top', 'top_left', 'top_right', 'south_top', 'south_top_left', 'south_top_right', 'northwall_top'):
             rgb = wall_north_top(None, x, y, 'left' if k.endswith('left') else ('right' if k.endswith('right') else 'mid'))
             if k.startswith('south'):
                 rgb = rgb * 0.9
@@ -522,7 +507,274 @@ for k in range(4):
     sheet.paste(to_img(rgb, alpha), (k * 32, RG * 32))
     idx['grain'].append(RG * COLS + k)
 
-idx['rows'] = ROWS
+# ---------------- card-room props (card rooms pass, Dec 15 2026), rows RP .. ----------------
+# All original, drawn at half resolution and upscaled like the rest. Each prop: name -> 2D list of tile ids.
+RP = ROWS
+PROW = [RP]
+sheet_extra = [8]
+def _grow(rows_needed):
+    global sheet
+    need = (PROW[0] + rows_needed) * 32
+    if need > sheet.height:
+        bigger = Image.new('RGBA', (sheet.width, need + 8 * 32), (0, 0, 0, 0))
+        bigger.paste(sheet, (0, 0))
+        sheet = bigger
+
+def stamp(name, img):
+    """Place an RGBA image whose size is a multiple of 32 at the next free slot row."""
+    cols = img.width // 32; rows = img.height // 32
+    _grow(rows + 1)
+    r0 = PROW[0]
+    ids = []
+    for r in range(rows):
+        row_ids = []
+        for c in range(cols):
+            sheet.paste(img.crop((c * 32, r * 32, c * 32 + 32, r * 32 + 32)), (c * 32, (r0 + r) * 32))
+            row_ids.append((r0 + r) * COLS + c)
+        ids.append(row_ids)
+    PROW[0] = r0 + rows + 1
+    idx[name] = ids
+    return ids
+
+def canvas16(wt, ht):
+    return np.zeros((ht * 16, wt * 16, 3)), np.zeros((ht * 16, wt * 16))
+
+def rect(rgb, a, y0, y1, x0, x1, col, alpha=255):
+    rgb[y0:y1, x0:x1] = col
+    a[y0:y1, x0:x1] = alpha
+
+def finish_prop(rgb, a):
+    rgb = rgb + noise(rgb.shape[0], rgb.shape[1], 4)[..., None] * (a > 0)[..., None]
+    rgb *= (a > 0)[..., None]
+    return up2(to_img(q15(rgb), a))
+
+STEEL = (118, 124, 124); STEEL_D = (70, 76, 76); STEEL_L = (160, 166, 164)
+RUST = (104, 60, 34)
+
+def drawers(cols=4, rows=3):
+    """Morgue drawer wall: steel drawer fronts with handles and small paper tags."""
+    rgb, a = canvas16(cols, rows)
+    h, w = rgb.shape[:2]
+    rect(rgb, a, 0, h, 0, w, STEEL_D)
+    dw, dh = w // cols, h // rows
+    for r in range(rows):
+        for c in range(cols):
+            x0, y0 = c * dw + 1, r * dh + 1
+            x1, y1 = (c + 1) * dw - 1, (r + 1) * dh - 1
+            rect(rgb, a, y0, y1, x0, x1, STEEL)
+            rgb[y0, x0:x1] = STEEL_L
+            rgb[y1 - 1, x0:x1] = STEEL_D
+            # handle
+            hy = (y0 + y1) // 2 + 1
+            rgb[hy:hy + 1, (x0 + x1) // 2 - 2:(x0 + x1) // 2 + 2] = (40, 40, 38)
+            # tag card
+            rect(rgb, a, y0 + 1, y0 + 4, x0 + 1, x0 + 5, (214, 206, 176))
+            rgb[y0 + 2, x0 + 2:x0 + 4] = (60, 50, 40)
+    # rust streaks
+    rf = blotches(h, w, 5, 4, RUST, 0.55)[0]
+    rgb = rgb * (1 - rf[..., None] * 0.5) + np.array(RUST) * (rf[..., None] * 0.5)
+    return finish_prop(rgb, a)
+
+def slab_tag():
+    """Morgue trolley with a sheet-covered body and a toe tag (1x2 tiles)."""
+    rgb, a = canvas16(1, 2)
+    rect(rgb, a, 3, 29, 2, 14, (150, 150, 142))       # sheet
+    rgb[3:5, 2:14] = (180, 180, 170)
+    # body shape shading
+    rgb[8:12, 5:11] = (166, 164, 154)
+    rgb[14:24, 4:12] = (140, 140, 132)
+    a[29:31, 3:13] = 255; rgb[29:31, 3:13] = (60, 62, 62)   # trolley
+    # toe tag hanging at the foot
+    rect(rgb, a, 25, 29, 10, 13, (222, 200, 150))
+    rgb[27, 11:12] = (40, 30, 20)
+    return finish_prop(rgb, a)
+
+def shelf_cups():
+    """Pharmacy shelf with bottles (3x2)."""
+    rgb, a = canvas16(3, 2)
+    h, w = rgb.shape[:2]
+    rect(rgb, a, 0, h, 0, w, (62, 50, 38))
+    cols = [(120, 150, 130), (150, 120, 90), (170, 170, 150), (90, 110, 130), (140, 90, 80)]
+    for si, sy in enumerate((2, 16)):
+        rgb[sy + 11:sy + 13, 1:w - 1] = (96, 76, 54)   # shelf board
+        for k in range(9):
+            bx = 2 + k * 5
+            bh = 6 + (k * 3 + si) % 4
+            col = cols[(k + si) % len(cols)]
+            rect(rgb, a, sy + 11 - bh, sy + 11, bx, bx + 3, col)
+            rgb[sy + 10 - bh, bx:bx + 3] = (50, 44, 36)  # cap
+    return finish_prop(rgb, a)
+
+def cups_pair():
+    """Two cups with a stream of water between them, on a small counter (2x1)."""
+    rgb, a = canvas16(2, 1)
+    rect(rgb, a, 10, 15, 0, 32, (84, 74, 60))   # counter top
+    rgb[10, :] = (116, 104, 84)
+    for cx in (5, 22):
+        rect(rgb, a, 3, 10, cx, cx + 5, (176, 170, 140))
+        rgb[3, cx:cx + 5] = (210, 206, 180)
+    # stream
+    for k in range(12):
+        yy = 3 + int(3 * np.sin(k / 11 * np.pi))
+        a[yy, 10 + k] = 255; rgb[yy, 10 + k] = (150, 190, 210)
+    return finish_prop(rgb, a)
+
+def chair():
+    """Waiting-room chair seen from above (1x1)."""
+    rgb, a = canvas16(1, 1)
+    rect(rgb, a, 2, 5, 3, 13, (70, 62, 50))       # back rest
+    rect(rgb, a, 5, 13, 3, 13, (96, 84, 62))      # seat
+    rgb[5, 3:13] = (120, 106, 80)
+    rect(rgb, a, 5, 13, 2, 3, (60, 54, 44)); rect(rgb, a, 5, 13, 13, 14, (60, 54, 44))
+    return finish_prop(rgb, a)
+
+def clock_upsidedown():
+    """Upside-down wall clock (1x1), transparent background."""
+    rgb, a = canvas16(1, 1)
+    yy, xx = np.mgrid[0:16, 0:16]
+    d = np.sqrt((xx - 7.5) ** 2 + (yy - 7.5) ** 2)
+    a[d <= 6.5] = 255; rgb[d <= 6.5] = (40, 38, 34)
+    a[d <= 5.3] = 255; rgb[d <= 5.3] = (196, 190, 160)
+    # hands pointing wrong way (down = upside down 12)
+    rgb[8:12, 7:9] = (20, 18, 16)
+    rgb[7:9, 4:8] = (20, 18, 16)
+    # 12 mark at the bottom
+    rgb[11:13, 7:9] = (90, 40, 30)
+    return finish_prop(rgb, a)
+
+def night_window():
+    """Two-pane window (4x2): left pane moonlit path between towers, right pane starry sky."""
+    rgb, a = canvas16(4, 2)
+    h, w = rgb.shape[:2]
+    rect(rgb, a, 0, h, 0, w, (52, 46, 38))   # frame
+    # panes
+    rect(rgb, a, 2, 29, 2, 30, (16, 20, 38))
+    rect(rgb, a, 2, 29, 34, 62, (12, 16, 34))
+    # left: moon
+    yy, xx = np.mgrid[0:h, 0:w]
+    dm = np.sqrt((xx - 16) ** 2 + (yy - 8) ** 2)
+    rgb[(dm <= 3.2) & (xx < 31)] = (206, 206, 170)
+    # towers
+    rect(rgb, a, 13, 28, 5, 9, (30, 32, 40)); rect(rgb, a, 11, 28, 23, 27, (30, 32, 40))
+    rgb[12, 5:9] = (44, 46, 54); rgb[10, 23:27] = (44, 46, 54)
+    # path
+    for k in range(12):
+        xwd = 1 + k // 4
+        rgb[28 - k, 16 - xwd:16 + xwd] = (70, 74, 80)
+    # dogs
+    rect(rgb, a, 24, 27, 10, 13, (20, 20, 22)); rect(rgb, a, 24, 27, 19, 22, (26, 26, 28))
+    # right: stars
+    stars = [(38, 5), (46, 4), (54, 6), (58, 11), (40, 12), (50, 10), (44, 16), (56, 17)]
+    for sx, sy in stars:
+        rgb[sy, sx] = (240, 236, 190); rgb[sy + 1, sx] = (150, 150, 120); rgb[sy, sx + 1] = (150, 150, 120)
+    # pouring figure silhouette
+    rect(rgb, a, 19, 28, 45, 49, (60, 64, 80))
+    rgb[17:19, 46:48] = (120, 110, 96)
+    for k in range(6):
+        rgb[21 + k, 50] = (120, 160, 190)
+    # mullion and grime
+    rect(rgb, a, 0, h, 30, 34, (52, 46, 38))
+    rect(rgb, a, 15, 17, 0, w, (52, 46, 38))
+    return finish_prop(rgb, a)
+
+def file_cabinet():
+    """Filing cabinet (1x2)."""
+    rgb, a = canvas16(1, 2)
+    rect(rgb, a, 1, 31, 2, 14, (78, 86, 76))
+    rgb[1, 2:14] = (110, 118, 104)
+    for k in range(4):
+        y0 = 3 + k * 7
+        rgb[y0 + 6, 3:13] = (44, 48, 42)
+        rgb[y0 + 3, 7:9] = (30, 30, 28)
+        rect(rgb, a, y0 + 1, y0 + 3, 4, 8, (190, 184, 156))
+    rf = blotches(32, 16, 3, 3, RUST, 0.5)[0]
+    rgb = rgb * (1 - rf[..., None] * 0.5) + np.array(RUST) * (rf[..., None] * 0.5)
+    return finish_prop(rgb, a)
+
+def lantern():
+    """Lantern glowing on a small stand (1x1)."""
+    rgb, a = canvas16(1, 1)
+    yy, xx = np.mgrid[0:16, 0:16]
+    d = np.sqrt((xx - 7.5) ** 2 + (yy - 8) ** 2)
+    a[(d < 7.5)] = 70; rgb[d < 7.5] = (220, 180, 90)     # glow
+    rect(rgb, a, 4, 13, 5, 11, (40, 36, 30))
+    rect(rgb, a, 6, 11, 6, 10, (246, 206, 110))
+    rgb[3, 6:10] = (60, 56, 46); a[3, 6:10] = 255
+    rgb[2, 7:9] = (60, 56, 46); a[2, 7:9] = 255
+    return finish_prop(rgb, a)
+
+def stairs():
+    """Flight of stairs going up (3x3), steps getting lighter toward the top."""
+    rgb, a = canvas16(3, 3)
+    h, w = rgb.shape[:2]
+    rect(rgb, a, 0, h, 0, w, (40, 40, 38))
+    for k in range(8):
+        y0 = h - 3 - k * 5
+        shade = 60 + k * 9
+        rect(rgb, a, max(y0 - 4, 0), max(y0, 1), 4, w - 4, (shade, shade + 2, shade - 4))
+        rgb[max(y0 - 1, 0), 4:w - 4] = (shade + 30, shade + 30, shade + 24)
+    rect(rgb, a, 0, h, 1, 4, (56, 50, 42)); rect(rgb, a, 0, h, w - 4, w - 1, (56, 50, 42))
+    return finish_prop(rgb, a)
+
+def elevator_broken():
+    """Broken elevator: dented doors forced half open, dark shaft, warning tag (2x3)."""
+    rgb, a = canvas16(2, 3)
+    h, w = rgb.shape[:2]
+    rect(rgb, a, 0, h, 0, w, (60, 62, 60))
+    rect(rgb, a, 4, h - 1, 3, w - 3, (8, 8, 10))    # shaft
+    # cables
+    rgb[4:h - 1, 14] = (50, 50, 48); rgb[4:h - 1, 18] = (50, 50, 48)
+    # doors jammed apart
+    rect(rgb, a, 4, h - 1, 3, 9, (104, 106, 100))
+    rect(rgb, a, 4, h - 1, 24, w - 3, (98, 100, 94))
+    rgb[4:h - 1, 9] = (40, 40, 38); rgb[4:h - 1, 23] = (40, 40, 38)
+    # dent
+    rgb[20:26, 25:28] = (70, 70, 66)
+    # indicator above
+    rect(rgb, a, 1, 3, 12, 20, (30, 26, 20))
+    rgb[2, 15:17] = (160, 40, 30)
+    rf = blotches(h, w, 4, 4, RUST, 0.6)[0]
+    m = (a > 0) & (rf > 0.3)
+    rgb[m] = rgb[m] * 0.5 + np.array(RUST) * 0.5
+    return finish_prop(rgb, a)
+
+def doorway(side):
+    """Open doorway in a side wall (1x2): dark frame, floor visible through it."""
+    h, w = 32, 16
+    rgb = FLOOR_SRC  # placeholder, replaced below
+    base = np.zeros((h, w, 3)); base[:] = (92, 96, 82)
+    base += noise(h, w, 6, blur=1)[..., None]
+    base[:, 0:3] = (26, 26, 24); base[:, 13:16] = (26, 26, 24)
+    base[0:2, :] = (20, 20, 18)
+    base[2:4, 3:13] = base[2:4, 3:13] * 0.6   # shadow under lintel
+    return up2(to_img(q15(base)))
+
+stamp('morgue_drawers', drawers(4, 3))
+stamp('morgue_drawers_small', drawers(3, 2))
+stamp('slab_tag', slab_tag())
+stamp('shelf_cups', shelf_cups())
+stamp('cups_pair', cups_pair())
+stamp('chair', chair())
+stamp('clock', clock_upsidedown())
+stamp('night_window', night_window())
+stamp('file_cabinet', file_cabinet())
+stamp('lantern', lantern())
+stamp('stairs', stairs())
+stamp('elevator', elevator_broken())
+for side in ('left', 'right'):
+    img = doorway(side)
+    _grow(3)
+    r0 = PROW[0]
+    col = 0 if side == 'left' else 1
+    ids = []
+    for rr in range(2):
+        sheet.paste(img.crop((0, rr * 32, 32, rr * 32 + 32)), (col * 32, (r0 + rr) * 32))
+        ids.append((r0 + rr) * COLS + col)
+    idx['doorway_' + side] = ids
+PROW[0] += 3
+
+
+idx['rows'] = PROW[0]
 sheet.save(os.path.join(OUT, 'ward_ps1.png'))
 json.dump(idx, open(os.path.join(OUT, 'ward_ps1.index.json'), 'w'))
 print('ok', sheet.size)
