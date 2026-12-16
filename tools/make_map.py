@@ -25,6 +25,13 @@ walls1, walls2 = grid(), grid()
 furn1, furn2, above1, above2 = grid(), grid(), grid(), grid()
 start, coll = grid(), grid()
 dark, fog, grain = grid(), grid(), grid()
+# colorways pass: per-room tinted overlays (index room*12+level / room*8+level), coloured ceiling lights
+from ward_layout import room_owner, COLORWAYS
+OWNER = room_owner()
+CW_ORDER = list(COLORWAYS.keys())
+def cw_index(x, y):
+    r = OWNER.get((x, y))
+    return CW_ORDER.index(r) + 1 if r is not None else 0
 
 def block(x, y): put(coll, x, y, BLOCK_TILE)
 def block_rect(x0, y0, x1, y1):
@@ -65,8 +72,8 @@ for i, y in enumerate(door_rows):
         put(floor2, 20, y, pg(P['doorway_right'][0]))
         put(floor2, 20, y + 1, pg(P['doorway_right'][1]))
 light_rows = [17, 23, 29, 35, 41, 47]
-def place_light(layer, x, y):
-    f = P['light'][0]
+def place_light(layer, x, y, tint=None):
+    f = P['light'][0] if tint is None else P['light_' + tint][0]
     put(layer, x, y, pg(f[0])); put(layer, x + 1, y, pg(f[1]))
     put(layer, x, y + 1, pg(f[2])); put(layer, x + 1, y + 1, pg(f[3]))
 for y in light_rows:
@@ -93,9 +100,10 @@ put(furn1, 23, 52, pg(P['iv'][0])); put(furn1, 23, 53, pg(P['iv'][1]))
 block(23, 52); block(23, 53)
 for k in range(3):
     put(above2, 19 + k, 52, pg(P['curtain'][k]))
-place_light(above1, 5, 52)
+place_light(above1, 5, 52, 'infirmary')
+place_light(above1, 25, 52, 'infirmary')   # colorways pass: light over the bed end of the ward
 
-# ---- card rooms: props and lights (card rooms pass, Dec 15 2026) ----
+# ---- card rooms: props and lights (card rooms pass + colorways pass, Dec 15 2026) ----
 def stamp(layer, name, x, y, collide=True):
     ids = P[name]
     for r, row in enumerate(ids):
@@ -104,40 +112,60 @@ def stamp(layer, name, x, y, collide=True):
             if collide:
                 block(x + c, y + r)
 
-# Morgue (Death XIII): drawer wall with tags, trolley with a toe tag
+# Morgue (Death XIII): drawer walls with tags, trolley with a toe tag, a sheet-covered shape (light touch)
 stamp(furn1, 'morgue_drawers', 33, 17)
 stamp(furn1, 'morgue_drawers', 39, 17)
 stamp(furn1, 'slab_tag', 43, 21)
 stamp(furn1, 'morgue_drawers_small', 33, 24)
-place_light(above1, 38, 21)
-# Pharmacy (Temperance XIV): shelves of bottles, two cups
+stamp(furn1, 'body_sheet', 38, 23)
+place_light(above1, 38, 21, 'morgue')
+# Pharmacy (Temperance XIV): shelves of bottles, two cups, dispensing counter with mortar and pestle
 stamp(furn1, 'shelf_cups', 22, 25)
 stamp(furn1, 'shelf_cups', 27, 25)
 stamp(furn1, 'cups_pair', 25, 28)
-place_light(above1, 25, 25)
-# Waiting Room (The Hanged Man XII): chairs, upside-down clock on the north wall
+stamp(furn1, 'counter_mortar', 21, 28)
+stamp(above2, 'wall_poster', 30, 27, collide=False)
+place_light(above1, 25, 25, 'pharmacy')
+# Waiting Room (The Hanged Man XII): chairs in facing rows, big upside-down clock, ticket dispenser, side table
 for cx in (22, 24, 27, 29):
-    stamp(furn1, 'chair', cx, 19)
-put(above2, 25, 16, pg(P['clock'][0][0]))
-place_light(above1, 25, 17)
-# Night Window (The Moon XVIII and The Star XVII): two-pane window on the north wall
+    stamp(furn1, 'chair', cx, 18)
+stamp(furn1, 'ticket_dispenser', 21, 17)
+stamp(furn1, 'side_table', 25, 20)
+for r in range(2):
+    for c in range(2):
+        put(above2, 25 + c, 15 + r, pg(P['clock'][r][c]))
+place_light(above1, 27, 17, 'waitingRoom')
+# Night Window (The Moon XVIII and The Star XVII): two-pane window on the north wall, bench facing it
 stamp(above2, 'night_window', 24, 34, collide=False)
-place_light(above1, 22, 38)
-place_light(above1, 28, 38)
-# Records Room (The Hermit IX): file cabinets and a lantern
+stamp(furn1, 'bench', 24, 38)
+place_light(above1, 22, 38, 'nightWindow')
+place_light(above1, 28, 38, 'nightWindow')
+# Records Room (The Hermit IX): file cabinets, lantern, desk with ledgers, archive boxes
 for cx in (1, 3, 5):
     stamp(furn1, 'file_cabinet', cx, 41)
+stamp(furn1, 'file_boxes', 7, 41)
+stamp(furn1, 'desk_papers', 2, 45)
 stamp(furn2, 'lantern', 8, 44, collide=False)
-place_light(above1, 4, 44)
-# Stairwell (The Tower XVI): stairs and a broken elevator
+place_light(above1, 6, 43, 'recordsRoom')
+# Stairwell (The Tower XVI): stairs, broken elevator, debris, fallen crown, red emergency light
 stamp(furn1, 'stairs', 33, 30)
 stamp(furn1, 'elevator', 41, 30)
-place_light(above1, 38, 32)
+stamp(furn1, 'debris', 36, 34)
+stamp(furn2, 'fallen_crown', 39, 34, collide=False)
+stamp(above2, 'red_beacon', 40, 28, collide=False)   # on the north wall, above the elevator
+place_light(above1, 38, 32, 'stairwell')
+
+# Infirmary (The Fool): brighter bed + IV, wheelchair, medicine cart, privacy screen, red cross sign, spare IV
+stamp(furn1, 'wheelchair', 3, 52)
+stamp(furn1, 'med_cart', 8, 52)
+stamp(furn1, 'privacy_screen', 13, 52)
+stamp(above2, 'cross_sign', 18, 50, collide=False)
+stamp(furn1, 'iv_pole', 27, 52)
 
 put(start, 15, 10, START_TILE)
 
 # ---- atmosphere: darkness + fog by distance from the lights, plus grain ----
-lights = [(14.5, y + 0.5, 7.0) for y in light_rows] + [(22.5, 4.5, 7.5), (5.5, 52.5, 6.5),
+lights = [(14.5, y + 0.5, 7.0) for y in light_rows] + [(22.5, 4.5, 7.5), (5.5, 52.5, 6.5), (25.5, 52.5, 6.0),   # colorways pass: second Infirmary light
           (15.0, 9.5, 6.0),   # last: faint ambient pool around the spawn
           (38.5, 21.5, 7.0), (25.5, 25.5, 5.5), (25.5, 17.5, 5.5), (22.5, 38.5, 5.5), (28.5, 38.5, 5.5),
           (4.5, 44.5, 6.0), (38.5, 32.5, 6.5), (8.5, 44.5, 3.5)]   # card rooms + lantern
@@ -159,12 +187,17 @@ for y in range(H):
         dk = min(dk, 0.95)
         lvl = int(round((dk - 0.06) / (0.95 - 0.06) * 11))
         lvl = max(0, min(11, lvl))
-        put(dark, x, y, pg(P['dark'][lvl]))
+        ci = cw_index(x, y)
+        if k != 'void' and ci:
+            dk = max(0.04, dk - 0.06)      # colorways pass: card rooms a touch brighter so the colours read
+            lvl = int(round((dk - 0.06) / (0.95 - 0.06) * 11))
+            lvl = max(0, min(11, lvl))
+        put(dark, x, y, pg(P['dark_cw'][ci * 12 + lvl]))
         if k != 'void':
             fgl = (1.0 - lit) * 0.8
             fl = int(round(fgl * 7))
             fl = max(0, min(7, fl))
-            put(fog, x, y, pg(P['fog'][fl]))
+            put(fog, x, y, pg(P['fog_cw'][cw_index(x, y) * 8 + fl]))
         put(grain, x, y, pg(P['grain'][(x * 3 + y * 5) % 4]))
 
 # ---------------- objects (unchanged) ----------------
@@ -249,6 +282,12 @@ for k in range(4):
     durs = [900, 70, 500, 90]
     ps_ts["tiles"].append({"id": base, "animation": [
         {"duration": durs[(k + s) % 4], "tileid": P['light'][order[s]][k]} for s in range(4)]})
+for room in CW_ORDER:
+  for k in range(4):
+    base = P['light_' + room][0][k]
+    order = [(k + s) % 4 for s in range(4)]
+    ps_ts["tiles"].append({"id": base, "animation": [
+        {"duration": durs[(k + s) % 4], "tileid": P['light_' + room][order[s]][k]} for s in range(4)]})
 
 m = {
     "compressionlevel": -1, "height": H, "infinite": False, "layers": layers,

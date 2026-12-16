@@ -136,6 +136,49 @@ def build_kinds():
             kinds[(x, y)] = 'side'
     return kinds
 
+# ---------------- colorways pass (Dec 15 2026): which colorway owns which map cell ----------------
+def _rc(x0, y0, x1, y1):
+    return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+# (room, rect) in priority order: the first claim on a cell wins. Hallway side walls (x 10 / x 20),
+# the lobby and the hallway stay neutral (no owner).
+_CLAIMS = [
+    ('morgue', _rc(21, 22, 30, 23)),         # corridor floor from door XIII
+    ('waitingRoom', _rc(21, 16, 31, 21)),
+    ('pharmacy', _rc(21, 24, 31, 29)),
+    ('stairwell', _rc(21, 30, 31, 33)),      # corridor from door XVI
+    ('nightWindow', _rc(21, 34, 31, 42)),
+    ('morgue', _rc(32, 14, 46, 28) + _rc(31, 16, 31, 28)),
+    ('stairwell', _rc(31, 29, 46, 37)),
+    ('recordsRoom', _rc(0, 38, 9, 48)),
+    ('infirmary', _rc(0, 49, 13, 56) + _rc(17, 49, 30, 56) + _rc(14, 52, 16, 56)),
+]
+
+def room_owner():
+    owner = {}
+    for name, cells in _CLAIMS:
+        for c in cells:
+            owner.setdefault(c, name)
+    return owner
+
+# colour targets (floor / wall), lighting tints (darkness overlay, fog overlay) and ceiling-light tube colours
+COLORWAYS = {
+    'morgue':      dict(floor=(58, 118, 108), wall=(48, 100, 96),  fs=0.82, ws=0.72, fb=0.95, wb=0.95,
+                        dark=(2, 22, 20),  fog=(90, 160, 140),  tube=(150, 255, 200), house=(44, 70, 62)),
+    'waitingRoom': dict(floor=(176, 150, 40), wall=(150, 128, 38), fs=0.84, ws=0.74, fb=1.00, wb=1.00,
+                        dark=(30, 22, 0),  fog=(190, 160, 50),  tube=(255, 224, 110), house=(80, 66, 30)),
+    'pharmacy':    dict(floor=(120, 100, 176), wall=(100, 84, 150), fs=0.82, ws=0.72, fb=1.02, wb=1.00,
+                        dark=(14, 6, 32),  fog=(150, 120, 210), tube=(220, 190, 255), house=(60, 48, 90)),
+    'nightWindow': dict(floor=(52, 74, 150),  wall=(44, 62, 130),  fs=0.84, ws=0.74, fb=0.98, wb=0.98,
+                        dark=(2, 6, 36),   fog=(110, 150, 230), tube=(170, 200, 255), house=(36, 46, 84)),
+    'stairwell':   dict(floor=(150, 58, 44),  wall=(128, 50, 38),  fs=0.84, ws=0.76, fb=1.00, wb=1.00,
+                        dark=(36, 4, 2),   fog=(200, 70, 50),   tube=(255, 70, 50),   house=(80, 30, 24)),
+    'recordsRoom': dict(floor=(104, 76, 48),  wall=(86, 64, 42),   fs=0.80, ws=0.72, fb=0.94, wb=0.92,
+                        dark=(22, 10, 2),  fog=(170, 120, 70),  tube=(255, 190, 100), house=(70, 48, 28)),
+    'infirmary':   dict(floor=(176, 182, 180), wall=(150, 158, 158), fs=0.72, ws=0.66, fb=1.25, wb=1.10,
+                        dark=(10, 14, 16), fog=(214, 220, 222), tube=(230, 245, 255), house=(100, 106, 106)),
+}
+
 if __name__ == '__main__':
     k = build_kinds()
     for y in range(H):

@@ -206,6 +206,67 @@ LAYOUT_KINDS = build_kinds()
 def cell_kind(x, y):
     return LAYOUT_KINDS[(x, y)]
 
+# ---------------- colorways pass (Dec 15 2026): one palette per card room ----------------
+# Ownership map and palettes live in ward_layout.py (shared with make_map.py for the tinted light/shadow overlays).
+from ward_layout import room_owner, COLORWAYS
+ROOM_CELLS = room_owner()
+
+LUMW = np.array([0.30, 0.59, 0.11])
+
+def recolor(rgb, target, strength, bright=1.0):
+    lum = (rgb @ LUMW)[..., None]
+    t = np.array(target, float)
+    colored = lum * (t / (t @ LUMW))
+    return (rgb * (1 - strength) + colored * strength) * bright
+
+def _cross(sub, cx, cy, arm, thick, col, alpha):
+    h, w = sub.shape[:2]
+    m = np.zeros((h, w), bool)
+    m[max(cy - arm, 0):cy + arm + 1, max(cx - thick, 0):cx + thick + 1] = True
+    m[max(cy - thick, 0):cy + thick + 1, max(cx - arm, 0):cx + arm + 1] = True
+    sub[m] = sub[m] * (1 - alpha) + np.array(col) * alpha
+
+def floor_pattern(sub, room, x, y):
+    """Per-room floor details, drawn at half-res in map coordinates (sub is 16x16)."""
+    if room == 'infirmary':
+        # checker of pale tiles, 1 tile = 2x2 half-res squares of 8 px
+        for j in range(2):
+            for i in range(2):
+                if ((x * 2 + i) + (y * 2 + j)) % 2 == 0:
+                    sub[j * 8:(j + 1) * 8, i * 8:(i + 1) * 8] *= 1.07
+                else:
+                    sub[j * 8:(j + 1) * 8, i * 8:(i + 1) * 8] *= 0.93
+    elif room == 'pharmacy':
+        # pale diamond inlay at the crossing of four tiles
+        yy, xx = np.mgrid[0:16, 0:16]
+        gx = (x * 16 + xx) % 32; gy = (y * 16 + yy) % 32
+        d = np.abs(gx - 16) + np.abs(gy - 16)
+        m = d <= 4
+        sub[m] = sub[m] * 0.45 + np.array([190, 200, 190]) * 0.55
+    elif room == 'recordsRoom':
+        # parquet: alternating plank direction per tile
+        if (x + y) % 2 == 0:
+            for yy in range(0, 16, 4): sub[yy:yy + 1, :] *= 0.86
+        else:
+            for xx in range(0, 16, 4): sub[:, xx:xx + 1] *= 0.86
+    elif room == 'nightWindow':
+        # silver flecks in the dark blue floor
+        fl = ((np.arange(16)[:, None] * 7 + np.arange(16)[None, :] * 3 + x * 5 + y * 11) % 23) == 0
+        sub[fl] = sub[fl] * 0.4 + np.array([190, 196, 214]) * 0.6
+    elif room == 'stairwell':
+        pass
+    return sub
+
+def apply_colorway(rgb, x, y, k):
+    room = ROOM_CELLS.get((x, y))
+    if room is None or k == 'void':
+        return rgb
+    cw = COLORWAYS[room]
+    if k == 'floor':
+        rgb = floor_pattern(rgb.copy(), room, x, y)
+        return recolor(rgb, cw['floor'], cw['fs'], cw['fb'])
+    return recolor(rgb, cw['wall'], cw['ws'], cw['wb'])
+
 kinds = {}
 for y in range(H):
     for x in range(W):
@@ -224,6 +285,7 @@ for y in range(H):
         elif k == 'side': rgb = wall_side(None, x, y)
         elif k == 'south_face_0': rgb = south_face(None, x, y, 0)
         elif k == 'south_face_1': rgb = south_face(None, x, y, 1)
+        rgb = apply_colorway(rgb, x, y, k)   # colorways pass
         paste_tile(x, y, finish(rgb, x, y))
 idx['baked_rows'] = [0, 56]
 idx['kinds'] = kinds
@@ -333,10 +395,16 @@ def bed():
     rgb = np.zeros((h, w, 3)); alpha = np.zeros((h, w))
     alpha[2:46, 4:28] = 255
     rgb[2:46, 4:28] = (104, 106, 102)        # metal frame
-    rgb[4:44, 6:26] = (206, 206, 188)        # sheet
+    rgb[4:44, 6:26] = (226, 228, 216)        # sheet
     rgb[6:13, 8:24] = (228, 226, 206)        # pillow
     rgb[7:12, 9:23] = (214, 212, 192)
-    rgb[20:44, 6:26] = (138, 146, 126)       # blanket
+    rgb[20:44, 6:26] = (150, 162, 150)       # blanket (colorways pass: lighter so it reads)
+    rgb[4:44, 6] = (236, 236, 222); rgb[4:44, 25] = (236, 236, 222)   # bright sheet edges
+    # red cross on the blanket
+    rgb[28:40, 14:18] = (176, 40, 36)
+    rgb[32:36, 10:22] = (176, 40, 36)
+    rgb[2:46, 4] = (40, 42, 42); rgb[2:46, 27] = (40, 42, 42)       # dark outline
+    rgb[2, 4:28] = (40, 42, 42); rgb[45, 4:28] = (40, 42, 42)
     rgb += noise(h, w, 5, blur=1)[..., None] * (alpha > 0)[..., None]
     # stains on sheet and blanket
     st = blotches(h, w, 5, 4, (110, 84, 44), 0.6)
@@ -367,10 +435,16 @@ for r in range(3):
 def iv():
     h, w = 32, 16
     rgb = np.zeros((h, w, 3)); alpha = np.zeros((h, w))
-    alpha[3:27, 7:9] = 255; rgb[3:27, 7:9] = (120, 122, 118)
-    alpha[3:5, 4:12] = 255; rgb[3:5, 4:12] = (120, 122, 118)
-    alpha[5:12, 4:7] = 230; rgb[5:12, 4:7] = (140, 146, 120)
-    alpha[27:30, 4:12] = 255; rgb[27:30, 4:12] = (70, 72, 70)
+    alpha[3:27, 7:9] = 255; rgb[3:27, 7:9] = (196, 200, 198)
+    rgb[3:27, 9] = (120, 124, 122)
+    alpha[3:5, 3:13] = 255; rgb[3:5, 3:13] = (190, 194, 192)
+    alpha[5:14, 3:7] = 255; rgb[5:14, 3:7] = (214, 222, 206)      # IV bag
+    rgb[5, 3:7] = (240, 244, 232); rgb[10:13, 3:7] = (170, 60, 50)  # fluid level, faint red
+    rgb[6:10, 3] = (150, 156, 146)
+    alpha[14:24, 4] = 255; rgb[14:24, 4] = (170, 176, 170)        # tube
+    alpha[27:30, 3:13] = 255; rgb[27:30, 3:13] = (90, 94, 92)
+    alpha[29:31, 2:4] = 255; alpha[29:31, 12:14] = 255
+    rgb[29:31, 2:4] = (30, 30, 30); rgb[29:31, 12:14] = (30, 30, 30)
     rgb += noise(h, w, 4)[..., None] * (alpha > 0)[..., None]
     return up2(to_img(q15(rgb), alpha))
 img = iv()
@@ -620,26 +694,57 @@ def cups_pair():
     return finish_prop(rgb, a)
 
 def chair():
-    """Waiting-room chair seen from above (1x1)."""
-    rgb, a = canvas16(1, 1)
-    rect(rgb, a, 2, 5, 3, 13, (70, 62, 50))       # back rest
-    rect(rgb, a, 5, 13, 3, 13, (96, 84, 62))      # seat
-    rgb[5, 3:13] = (120, 106, 80)
-    rect(rgb, a, 5, 13, 2, 3, (60, 54, 44)); rect(rgb, a, 5, 13, 13, 14, (60, 54, 44))
+    """Waiting-room chair, front view (1x2 tiles): tall slatted back, oxblood vinyl seat, metal legs."""
+    rgb, a = canvas16(1, 2)
+    # shadow on the floor
+    a[28:31, 2:14] = 90; rgb[28:31, 2:14] = (10, 8, 6)
+    # back rest
+    rect(rgb, a, 1, 15, 3, 13, (58, 26, 24))
+    rect(rgb, a, 2, 14, 4, 12, (118, 44, 38))
+    for x in (6, 9):
+        rgb[3:13, x] = (70, 28, 26)          # slats
+    rgb[2, 4:12] = (160, 70, 56)             # top rail highlight
+    rgb[1, 3:13] = (30, 14, 12)
+    # seat cushion
+    rect(rgb, a, 15, 23, 2, 14, (140, 52, 44))
+    rgb[15, 2:14] = (186, 84, 66)
+    rgb[16, 3:13] = (160, 66, 54)
+    rgb[22, 2:14] = (80, 30, 26)
+    rect(rgb, a, 15, 23, 1, 2, (40, 18, 16)); rect(rgb, a, 15, 23, 14, 15, (40, 18, 16))
+    # armrests
+    rect(rgb, a, 13, 16, 1, 3, (70, 72, 70)); rect(rgb, a, 13, 16, 13, 15, (70, 72, 70))
+    # legs
+    rect(rgb, a, 23, 29, 3, 5, (150, 152, 146)); rect(rgb, a, 23, 29, 11, 13, (150, 152, 146))
+    rgb[23:29, 4] = (80, 82, 80); rgb[23:29, 12] = (80, 82, 80)
     return finish_prop(rgb, a)
 
 def clock_upsidedown():
-    """Upside-down wall clock (1x1), transparent background."""
-    rgb, a = canvas16(1, 1)
-    yy, xx = np.mgrid[0:16, 0:16]
-    d = np.sqrt((xx - 7.5) ** 2 + (yy - 7.5) ** 2)
-    a[d <= 6.5] = 255; rgb[d <= 6.5] = (40, 38, 34)
-    a[d <= 5.3] = 255; rgb[d <= 5.3] = (196, 190, 160)
-    # hands pointing wrong way (down = upside down 12)
-    rgb[8:12, 7:9] = (20, 18, 16)
-    rgb[7:9, 4:8] = (20, 18, 16)
-    # 12 mark at the bottom
-    rgb[11:13, 7:9] = (90, 40, 30)
+    """Upside-down wall clock (2x2 tiles): big pale face, dark rim, red 12 at the BOTTOM, hands."""
+    rgb, a = canvas16(2, 2)
+    yy, xx = np.mgrid[0:32, 0:32]
+    d = np.sqrt((xx - 15.5) ** 2 + (yy - 16.5) ** 2)
+    # nail and wire above
+    a[0:4, 15:17] = 255; rgb[0:4, 15:17] = (90, 86, 70)
+    a[1, 14:18] = 255; rgb[1, 14:18] = (120, 116, 96)
+    a[d <= 14.5] = 255; rgb[d <= 14.5] = (34, 30, 26)
+    a[d <= 12.8] = 255; rgb[d <= 12.8] = (214, 206, 170)
+    rgb[(d > 11.5) & (d <= 12.8)] = (170, 162, 130)
+    # hour ticks
+    for k in range(12):
+        ang = k / 12 * 2 * np.pi
+        tx = 15.5 + 10.6 * np.sin(ang); ty = 16.5 - 10.6 * np.cos(ang)
+        rgb[int(round(ty)), int(round(tx))] = (60, 50, 40)
+    # 12 at the bottom, in red (upside down clock)
+    for (px, py) in [(15, 24), (16, 24), (15, 25), (16, 25), (15, 26), (16, 26)]:
+        rgb[py, px] = (170, 30, 26)
+    rgb[24:27, 13] = (170, 30, 26)   # the '1' of 12
+    # hands: long hand pointing straight DOWN to the 12, short hand to the side
+    rgb[17:25, 15:17] = (16, 14, 12)
+    rgb[16:18, 9:16] = (16, 14, 12)
+    rgb[16:18, 15:17] = (40, 20, 16)
+    # crack across the glass
+    for k in range(7):
+        rgb[8 + k, 20 + k // 2] = (120, 116, 100)
     return finish_prop(rgb, a)
 
 def night_window():
@@ -773,6 +878,335 @@ for side in ('left', 'right'):
     idx['doorway_' + side] = ids
 PROW[0] += 3
 
+
+# ---------------- colorways pass: new props (Dec 15 2026) ----------------
+def wheelchair():
+    """Empty wheelchair, front view (1x2): big spoked wheels, pale seat, push handles."""
+    rgb, a = canvas16(1, 2)
+    a[28:31, 1:15] = 90; rgb[28:31, 1:15] = (8, 8, 8)
+    # push handles
+    rect(rgb, a, 1, 3, 3, 6, (40, 40, 38)); rect(rgb, a, 1, 3, 10, 13, (40, 40, 38))
+    # backrest
+    rect(rgb, a, 3, 14, 4, 12, (50, 60, 66))
+    rect(rgb, a, 4, 13, 5, 11, (96, 116, 124))
+    rgb[4, 5:11] = (140, 160, 166)
+    # seat
+    rect(rgb, a, 14, 19, 4, 12, (110, 130, 136))
+    rgb[14, 4:12] = (150, 170, 176)
+    # wheels
+    yy, xx = np.mgrid[0:32, 0:16]
+    for cx in (2.0, 13.0):
+        d = np.sqrt((xx - cx) ** 2 + (yy - 21) ** 2)
+        a[(d <= 6.2) & (d >= 4.2)] = 255; rgb[(d <= 6.2) & (d >= 4.2)] = (176, 180, 178)
+        m = d < 4.2
+        a[m] = 255; rgb[m] = (40, 42, 42)
+        rgb[(d < 4.2) & ((np.abs(xx - cx) < 0.6) | (np.abs(yy - 21) < 0.6))] = (130, 134, 132)
+        rgb[(d < 1.2)] = (200, 204, 200)
+    # footrests
+    rect(rgb, a, 26, 28, 5, 7, (170, 174, 170)); rect(rgb, a, 26, 28, 9, 11, (170, 174, 170))
+    return finish_prop(rgb, a)
+
+def med_cart():
+    """Steel medicine trolley (2x2) with bottles and a red cross on the lower shelf."""
+    rgb, a = canvas16(2, 2)
+    a[28:31, 2:30] = 90; rgb[28:31, 2:30] = (8, 8, 8)
+    rect(rgb, a, 8, 12, 2, 30, (190, 196, 194))      # top shelf
+    rgb[8, 2:30] = (226, 230, 228); rgb[11, 2:30] = (110, 116, 114)
+    rect(rgb, a, 19, 23, 2, 30, (176, 182, 180))     # lower shelf
+    rgb[19, 2:30] = (210, 214, 212)
+    # legs
+    rect(rgb, a, 12, 28, 3, 5, (140, 146, 144)); rect(rgb, a, 12, 28, 27, 29, (140, 146, 144))
+    # bottles on top
+    for k, col in enumerate([(150, 90, 70), (90, 130, 150), (200, 200, 180), (120, 150, 100)]):
+        bx = 6 + k * 5
+        rect(rgb, a, 3, 8, bx, bx + 3, col)
+        rgb[2, bx:bx + 3] = (40, 36, 30); a[2, bx:bx + 3] = 255
+    # red cross on a white panel on the lower shelf
+    rect(rgb, a, 13, 19, 12, 20, (226, 228, 222))
+    rgb[14:18, 15:17] = (180, 36, 32); rgb[15:17, 13:19] = (180, 36, 32)
+    # wheels
+    for xx0 in (3, 27):
+        a[28:30, xx0:xx0 + 2] = 255; rgb[28:30, xx0:xx0 + 2] = (24, 24, 24)
+    return finish_prop(rgb, a)
+
+def privacy_screen():
+    """Folding ward screen (2x2): pale cloth panels in a steel frame."""
+    rgb, a = canvas16(2, 2)
+    a[29:31, 1:31] = 90; rgb[29:31, 1:31] = (8, 8, 8)
+    rect(rgb, a, 2, 27, 1, 31, (120, 126, 124))
+    for k in range(3):
+        x0 = 3 + k * 9
+        rect(rgb, a, 4, 25, x0, x0 + 8, (206, 210, 200))
+        rgb[4, x0:x0 + 8] = (232, 234, 226)
+        rgb[10:12, x0:x0 + 8] = (180, 186, 176)
+        rgb[4:25, x0] = (170, 176, 168)
+    rgb[2, 1:31] = (170, 176, 174)
+    rect(rgb, a, 27, 30, 2, 4, (60, 62, 60)); rect(rgb, a, 27, 30, 28, 30, (60, 62, 60))
+    return finish_prop(rgb, a)
+
+def cross_sign():
+    """Red cross sign / light box for a wall (1x1)."""
+    rgb, a = canvas16(1, 1)
+    yy, xx = np.mgrid[0:16, 0:16]
+    d = np.sqrt((xx - 7.5) ** 2 + (yy - 7.5) ** 2)
+    a[d < 8] = 60; rgb[d < 8] = (220, 60, 50)        # faint red glow
+    rect(rgb, a, 2, 14, 2, 14, (226, 228, 222))
+    rgb[2, 2:14] = (246, 246, 240)
+    rgb[13, 2:14] = (150, 152, 146)
+    rgb[4:12, 7:9] = (196, 36, 32)
+    rgb[7:9, 4:12] = (196, 36, 32)
+    return finish_prop(rgb, a)
+
+def iv_pole():
+    """Second IV stand (1x2), same drawing as the bed's IV."""
+    h, w = 32, 16
+    rgb = np.zeros((h, w, 3)); al = np.zeros((h, w))
+    al[3:27, 7:9] = 255; rgb[3:27, 7:9] = (196, 200, 198)
+    rgb[3:27, 9] = (120, 124, 122)
+    al[3:5, 3:13] = 255; rgb[3:5, 3:13] = (190, 194, 192)
+    al[5:14, 9:13] = 255; rgb[5:14, 9:13] = (214, 222, 206)
+    rgb[5, 9:13] = (240, 244, 232); rgb[10:13, 9:13] = (170, 60, 50)
+    al[14:24, 11] = 255; rgb[14:24, 11] = (170, 176, 170)
+    al[27:30, 3:13] = 255; rgb[27:30, 3:13] = (90, 94, 92)
+    al[29:31, 2:4] = 255; al[29:31, 12:14] = 255
+    rgb[29:31, 2:4] = (30, 30, 30); rgb[29:31, 12:14] = (30, 30, 30)
+    return finish_prop(rgb, al)
+
+def ticket_dispenser():
+    """Take-a-number ticket dispenser on a stand (1x2), Waiting Room."""
+    rgb, a = canvas16(1, 2)
+    a[28:31, 3:13] = 90; rgb[28:31, 3:13] = (10, 8, 6)
+    rect(rgb, a, 2, 15, 3, 13, (70, 40, 30))
+    rect(rgb, a, 3, 14, 4, 12, (150, 60, 44))
+    rgb[3, 4:12] = (190, 90, 66)
+    rect(rgb, a, 5, 9, 5, 11, (226, 214, 170))      # number window
+    rgb[6:8, 6] = (40, 30, 20); rgb[6:8, 8:10] = (40, 30, 20)
+    rect(rgb, a, 10, 12, 6, 10, (20, 16, 12))       # slot
+    rect(rgb, a, 12, 15, 7, 9, (236, 230, 200))     # ticket poking out
+    rect(rgb, a, 15, 28, 7, 9, (90, 92, 88))
+    rect(rgb, a, 28, 30, 4, 12, (60, 62, 60))
+    return finish_prop(rgb, a)
+
+def side_table():
+    """Small table with scattered magazines (2x1), Waiting Room."""
+    rgb, a = canvas16(2, 1)
+    a[12:15, 1:31] = 80; rgb[12:15, 1:31] = (10, 8, 6)
+    rect(rgb, a, 3, 11, 1, 31, (96, 70, 40))
+    rgb[3, 1:31] = (136, 100, 56); rgb[10, 1:31] = (56, 40, 24)
+    rect(rgb, a, 11, 14, 3, 5, (50, 40, 28)); rect(rgb, a, 11, 14, 27, 29, (50, 40, 28))
+    rect(rgb, a, 4, 9, 4, 12, (190, 170, 120))      # magazine
+    rgb[6, 5:11] = (120, 60, 40)
+    rect(rgb, a, 5, 10, 17, 27, (150, 160, 140))    # magazine
+    rgb[7, 18:26] = (60, 70, 80)
+    return finish_prop(rgb, a)
+
+def wall_poster():
+    """Faded poster / notice pinned to a wall (1x1), transparent background."""
+    rgb, a = canvas16(1, 1)
+    rect(rgb, a, 2, 14, 3, 13, (200, 190, 150))
+    rgb[2, 3:13] = (224, 214, 176)
+    rgb[4, 5:11] = (120, 50, 40)
+    for y in (6, 8, 10, 12):
+        rgb[y, 5:11] = (110, 100, 80)
+    rgb[12, 5:8] = (110, 100, 80)
+    return finish_prop(rgb, a)
+
+def counter_mortar():
+    """Pharmacy dispensing counter (3x1) with a mortar and pestle and a ledger."""
+    rgb, a = canvas16(3, 1)
+    rect(rgb, a, 2, 14, 0, 48, (70, 56, 70))
+    rect(rgb, a, 2, 9, 0, 48, (120, 104, 120))      # counter top
+    rgb[2, :] = (160, 146, 160)
+    rgb[9, :] = (50, 40, 50)
+    rgb[13, :] = (36, 28, 36)
+    # mortar
+    rect(rgb, a, 4, 8, 20, 27, (190, 190, 180))
+    rgb[7, 20:27] = (130, 130, 124)
+    rgb[3, 23:28] = (90, 80, 70); a[3, 23:28] = 255   # pestle
+    # ledger
+    rect(rgb, a, 4, 8, 5, 14, (200, 190, 150))
+    rgb[6, 6:13] = (90, 80, 60)
+    # small bottles
+    rect(rgb, a, 3, 8, 35, 38, (90, 140, 150)); rect(rgb, a, 4, 8, 40, 43, (160, 110, 90))
+    return finish_prop(rgb, a)
+
+def desk_papers():
+    """Records desk (3x2) with open ledgers, paper stacks and a green desk lamp."""
+    rgb, a = canvas16(3, 2)
+    a[28:31, 1:47] = 90; rgb[28:31, 1:47] = (8, 6, 4)
+    rect(rgb, a, 4, 24, 1, 47, (92, 64, 38))
+    rect(rgb, a, 4, 20, 1, 47, (124, 88, 50))       # top
+    rgb[4, 1:47] = (160, 116, 66)
+    rgb[20, 1:47] = (60, 40, 24)
+    rgb[23, 1:47] = (40, 28, 16)
+    rect(rgb, a, 24, 29, 3, 5, (50, 34, 20)); rect(rgb, a, 24, 29, 43, 45, (50, 34, 20))
+    # drawers on the front
+    rgb[21, 18:30] = (60, 40, 22); rgb[22, 23:25] = (180, 150, 80)
+    # open ledger
+    rect(rgb, a, 8, 17, 16, 31, (214, 204, 170))
+    rgb[8:17, 23] = (140, 130, 100)
+    for y in (10, 12, 14):
+        rgb[y, 17:22] = (110, 100, 80); rgb[y, 25:30] = (110, 100, 80)
+    # paper stacks
+    rect(rgb, a, 7, 14, 4, 13, (200, 192, 160)); rgb[9, 4:13] = (160, 150, 120); rgb[11, 4:13] = (160, 150, 120)
+    rect(rgb, a, 9, 16, 34, 44, (190, 180, 150)); rgb[12, 34:44] = (150, 140, 110)
+    # desk lamp
+    rect(rgb, a, 6, 8, 38, 43, (40, 80, 50))
+    rgb[5, 40:42] = (60, 60, 56); a[5, 40:42] = 255
+    return finish_prop(rgb, a)
+
+def file_boxes():
+    """Stack of cardboard archive boxes (1x2)."""
+    rgb, a = canvas16(1, 2)
+    a[29:31, 1:15] = 90; rgb[29:31, 1:15] = (8, 6, 4)
+    for k, y0 in enumerate((17, 9, 2)):
+        x0 = 2 + (k % 2)
+        rect(rgb, a, y0, y0 + 8, x0, x0 + 12, (140, 108, 66))
+        rgb[y0, x0:x0 + 12] = (170, 134, 84)
+        rgb[y0 + 7, x0:x0 + 12] = (90, 66, 38)
+        rect(rgb, a, y0 + 3, y0 + 5, x0 + 4, x0 + 8, (214, 204, 170))
+    return finish_prop(rgb, a)
+
+def bench():
+    """Plain bench (3x1) seen from above, Night Window."""
+    rgb, a = canvas16(3, 1)
+    a[12:15, 2:46] = 90; rgb[12:15, 2:46] = (4, 6, 12)
+    rect(rgb, a, 2, 6, 1, 47, (40, 44, 64))         # back
+    rgb[2, 1:47] = (70, 76, 104)
+    rect(rgb, a, 6, 11, 1, 47, (70, 74, 96))        # seat
+    rgb[6, 1:47] = (110, 116, 146)
+    for x in range(4, 46, 6):
+        rgb[7:10, x] = (54, 58, 78)
+    rect(rgb, a, 11, 14, 3, 5, (30, 30, 40)); rect(rgb, a, 11, 14, 43, 45, (30, 30, 40))
+    return finish_prop(rgb, a)
+
+def debris():
+    """Fallen masonry and a broken rail (2x1), Stairwell."""
+    rgb, a = canvas16(2, 1)
+    chunks = [(2, 6, 5, 6), (8, 4, 6, 5), (15, 8, 5, 4), (20, 3, 4, 4), (25, 7, 5, 5), (11, 10, 4, 3)]
+    for x0, y0, w, h in chunks:
+        rect(rgb, a, y0, y0 + h, x0, x0 + w, (120, 100, 90))
+        rgb[y0, x0:x0 + w] = (160, 136, 120)
+        rgb[y0 + h - 1, x0:x0 + w] = (60, 46, 40)
+    # bent rail
+    for k in range(14):
+        y = 12 - k // 5
+        a[y, 17 + k] = 255; rgb[y, 17 + k] = (150, 120, 80)
+    return finish_prop(rgb, a)
+
+def fallen_crown():
+    """A small golden crown lying on its side (1x1), Stairwell / Tower."""
+    rgb, a = canvas16(1, 1)
+    rect(rgb, a, 9, 13, 3, 13, (206, 164, 50))
+    rgb[9, 3:13] = (240, 206, 90); rgb[12, 3:13] = (130, 96, 26)
+    for x in (3, 7, 11):
+        rect(rgb, a, 4, 9, x, x + 2, (214, 172, 56))
+        rgb[3, x:x + 2] = (250, 230, 140); a[3, x:x + 2] = 255
+    rgb[10:12, 5:7] = (170, 30, 30); rgb[10:12, 9:11] = (40, 60, 150)
+    return finish_prop(rgb, a)
+
+def body_sheet():
+    """Sheet-covered shape on the floor with a toe tag (1x2), Morgue."""
+    rgb, a = canvas16(1, 2)
+    rect(rgb, a, 3, 28, 3, 13, (150, 160, 156))
+    rgb[3:6, 4:12] = (176, 184, 180)
+    rgb[9:13, 5:11] = (166, 174, 170)
+    rgb[15:25, 4:12] = (136, 146, 142)
+    rgb[6:9, 6:10] = (196, 202, 198)      # head under the sheet
+    rgb[26, 4:12] = (110, 120, 116)
+    rgb[3:28, 3] = (90, 100, 98); rgb[3:28, 12] = (90, 100, 98)
+    rect(rgb, a, 26, 30, 9, 13, (222, 206, 156))
+    return finish_prop(rgb, a)
+
+def red_beacon():
+    """Emergency light with a red glow (1x1), transparent, Stairwell."""
+    rgb, a = canvas16(1, 1)
+    yy, xx = np.mgrid[0:16, 0:16]
+    d = np.sqrt((xx - 7.5) ** 2 + (yy - 8) ** 2)
+    a[d < 8] = 110; rgb[d < 8] = (230, 40, 30)
+    a[d < 5.5] = 190; rgb[d < 5.5] = (255, 70, 50)
+    rect(rgb, a, 6, 11, 5, 11, (220, 40, 30))
+    rect(rgb, a, 7, 10, 6, 10, (255, 120, 90))
+    rgb[5, 5:11] = (60, 50, 46); a[5, 5:11] = 255
+    return finish_prop(rgb, a)
+
+stamp('wheelchair', wheelchair())
+stamp('med_cart', med_cart())
+stamp('privacy_screen', privacy_screen())
+stamp('cross_sign', cross_sign())
+stamp('iv_pole', iv_pole())
+stamp('ticket_dispenser', ticket_dispenser())
+stamp('side_table', side_table())
+stamp('wall_poster', wall_poster())
+stamp('counter_mortar', counter_mortar())
+stamp('desk_papers', desk_papers())
+stamp('file_boxes', file_boxes())
+stamp('bench', bench())
+stamp('debris', debris())
+stamp('fallen_crown', fallen_crown())
+stamp('body_sheet', body_sheet())
+stamp('red_beacon', red_beacon())
+
+# ---------------- colorways pass: tinted darkness + fog overlays and coloured ceiling lights ----------------
+from ward_layout import COLORWAYS as _CW
+_ORDER = [None] + list(_CW.keys())
+idx['dark_cw'] = []
+idx['fog_cw'] = []
+for ci, room in enumerate(_ORDER):
+    dcol = (6, 8, 9) if room is None else _CW[room]['dark']
+    fcol = (118, 124, 116) if room is None else _CW[room]['fog']
+    _grow(1)
+    row = PROW[0]
+    for k in range(12):
+        a_level = (18 + k * 19) * 0.70
+        alpha = np.full((32, 32), float(a_level)) + np.tile(BAYER8, (4, 4)) * 18
+        rgb = np.zeros((32, 32, 3)); rgb[:] = dcol
+        sheet.paste(to_img(rgb, alpha), (k * 32, row * 32))
+        idx['dark_cw'].append(row * COLS + k)
+    PROW[0] += 1
+    _grow(1)
+    row = PROW[0]
+    for k in range(8):
+        a_level = 5 + k * 8
+        small = noise(16, 16, 1.0, blur=2)
+        small = (small - small.min()) / (np.ptp(small) + 1e-6)
+        dens = np.kron(small, np.ones((2, 2)))
+        alpha = a_level * (0.65 + 0.7 * dens)
+        alpha = alpha + np.tile(BAYER8, (4, 4)) * 14
+        alpha = alpha * 0.70
+        rgb = np.zeros((32, 32, 3)); rgb[:] = fcol
+        rgb += np.kron(noise(16, 16, 6), np.ones((2, 2)))[..., None]
+        sheet.paste(to_img(q15(rgb, strength=6), alpha), (k * 32, row * 32))
+        idx['fog_cw'].append(row * COLS + k)
+    PROW[0] += 1
+
+def tinted_light(k, tube_col, house_col):
+    h = w = 32
+    rgb = np.zeros((h, w, 3))
+    alpha = np.zeros((h, w))
+    alpha[9:23, 3:29] = 255
+    rgb[9:23, 3:29] = np.array(house_col, float) * max(k, 0.4)
+    tube = np.array(tube_col, float) * k + np.array(house_col, float) * (1 - k) * 0.6
+    rgb[11:21, 5:27] = tube
+    rgb[15:17, 5:27] = tube * 0.8
+    rgb += noise(h, w, 4)[..., None] * (alpha > 0)[..., None]
+    if k < 0.5:
+        rgb[13, 12] = np.array(tube_col, float) * 0.5
+    return up2(to_img(q15(rgb), alpha))
+
+for room in _CW:
+    idx['light_' + room] = []
+    for f, k in enumerate(frames):
+        img = tinted_light(k, _CW[room]['tube'], _CW[room]['house'])
+        _grow(2)
+        ids = []
+        for r in range(2):
+            for c in range(2):
+                col = f * 2 + c; rr = PROW[0] + r
+                sheet.paste(img.crop((c * 32, r * 32, c * 32 + 32, r * 32 + 32)), (col * 32, rr * 32))
+                ids.append(rr * COLS + col)
+        idx['light_' + room].append(ids)
+    PROW[0] += 2
 
 idx['rows'] = PROW[0]
 sheet.save(os.path.join(OUT, 'ward_ps1.png'))
