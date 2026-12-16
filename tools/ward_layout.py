@@ -163,16 +163,17 @@ def room_owner():
 
 # colour targets (floor / wall), lighting tints (darkness overlay, fog overlay) and ceiling-light tube colours
 COLORWAYS = {
-    'morgue':      dict(floor=(58, 118, 108), wall=(48, 100, 96),  fs=0.82, ws=0.72, fb=0.95, wb=0.95,
-                        dark=(2, 22, 20),  fog=(90, 160, 140),  tube=(150, 255, 200), house=(44, 70, 62)),
+    # greyed pass (user: 'make them greyer'): morgue / pharmacy / stairwell desaturated toward grey, faint hue kept
+    'morgue':      dict(floor=(86, 111, 105), wall=(72, 94, 91),  fs=0.82, ws=0.72, fb=0.95, wb=0.95,
+                        dark=(9, 15, 14),  fog=(118, 140, 134), tube=(190, 226, 208), house=(54, 64, 60)),
     'waitingRoom': dict(floor=(176, 150, 40), wall=(150, 128, 38), fs=0.84, ws=0.74, fb=1.00, wb=1.00,
                         dark=(30, 22, 0),  fog=(190, 160, 50),  tube=(255, 224, 110), house=(80, 66, 30)),
-    'pharmacy':    dict(floor=(120, 100, 176), wall=(100, 84, 150), fs=0.82, ws=0.72, fb=1.02, wb=1.00,
-                        dark=(14, 6, 32),  fog=(150, 120, 210), tube=(220, 190, 255), house=(60, 48, 90)),
+    'pharmacy':    dict(floor=(123, 112, 140), wall=(103, 94, 120), fs=0.82, ws=0.72, fb=1.02, wb=1.00,
+                        dark=(15, 12, 21), fog=(152, 140, 172), tube=(216, 204, 230), house=(64, 58, 74)),
     'nightWindow': dict(floor=(52, 74, 150),  wall=(44, 62, 130),  fs=0.84, ws=0.74, fb=0.98, wb=0.98,
                         dark=(2, 6, 36),   fog=(110, 150, 230), tube=(170, 200, 255), house=(36, 46, 84)),
-    'stairwell':   dict(floor=(150, 58, 44),  wall=(128, 50, 38),  fs=0.84, ws=0.76, fb=1.00, wb=1.00,
-                        dark=(36, 4, 2),   fog=(200, 70, 50),   tube=(255, 70, 50),   house=(80, 30, 24)),
+    'stairwell':   dict(floor=(106, 85, 80),  wall=(91, 73, 69),   fs=0.84, ws=0.76, fb=1.00, wb=1.00,
+                        dark=(18, 10, 9),  fog=(132, 103, 97),  tube=(220, 200, 195), house=(62, 54, 52)),
     'recordsRoom': dict(floor=(104, 76, 48),  wall=(86, 64, 42),   fs=0.80, ws=0.72, fb=0.94, wb=0.92,
                         dark=(22, 10, 2),  fog=(170, 120, 70),  tube=(255, 190, 100), house=(70, 48, 28)),
     'infirmary':   dict(floor=(176, 182, 180), wall=(150, 158, 158), fs=0.72, ws=0.66, fb=1.25, wb=1.10,
